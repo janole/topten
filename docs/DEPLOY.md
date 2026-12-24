@@ -7,16 +7,10 @@ image is built on the host from the sources, so no registry is involved.
 
 1. Point a DNS record at the host, e.g. `scores.example.com`.
 
-2. On your own machine, copy the sources over:
+2. On the host, as root:
 
    ```bash
-   git archive --format=tar main | ssh <host> 'cat > topten.tar'
-   ```
-
-3. On the host, as root:
-
-   ```bash
-   mkdir -p /root/topten && tar -xf /home/<user>/topten.tar -C /root/topten
+   git clone https://github.com/janole/topten.git /root/topten
    install -d -o 1000 -g 1000 -m 700 /srv/topten-backups
    cd /root/topten
    umask 077
@@ -52,14 +46,13 @@ TOPTEN_URL=https://scores.example.com TOPTEN_TEST_ORIGIN=https://game.example.co
 
 ## Update
 
-Repeat step 2, then on the host:
+On the host, as root:
 
 ```bash
-tar -xf /home/<user>/topten.tar -C /root/topten
-cd /root/topten && docker compose up -d --build
+cd /root/topten && git pull && docker compose up -d --build
 ```
 
-`.env`, the scores and the backups are not in the archive and stay as they are.
+`.env`, the scores and the backups stay as they are.
 The database is brought up to date at start.
 
 ## Rate limits
