@@ -8,14 +8,14 @@ export interface Service {
     stop: () => Promise<void>;
 }
 
-const port = 18080;
+const port = 3957;
 
 /** The service at TOPTEN_URL if set, so any deployment can be tested; else one started here from the sources. */
 export async function startService(env: Record<string, string> = {}): Promise<Service>
 {
     const given = process.env["TOPTEN_URL"];
     if (given) {return { url: given.replace(/\/$/, ""), stop: () => Promise.resolve() };}
-    const child = spawn(process.execPath, ["src/server.ts"], { env: { ...process.env, PORT: String(port), ...env }, stdio: ["ignore", "ignore", "inherit"] });
+    const child = spawn(process.execPath, ["src/server.ts"], { env: { ...process.env, PORT: String(port), TOPTEN_DB: ":memory:", TOPTEN_SECRET: "only for the tests, but long enough", ...env }, stdio: ["ignore", "ignore", "inherit"] });
     const url = `http://127.0.0.1:${port}`;
     await untilHealthy(url, child);
     return { url, stop: async () => { child.kill("SIGTERM"); await once(child, "exit"); } };

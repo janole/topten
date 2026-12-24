@@ -10,8 +10,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node --watch src/server.ts",
+    "dev": "mkdir -p data && node --watch --env-file=.env src/server.ts",
     "start": "node src/server.ts",
+    "admin": "node src/admin.ts",
     "typecheck": "tsc -p .",
     "lint": "eslint . --cache --cache-strategy content",
     "lint:fix": "eslint . --cache --cache-strategy content --fix",
