@@ -9,10 +9,20 @@ export interface Limits {
     killsPerSecond: number;
 }
 
+/** How many characters a player's name may have. */
+export interface NameLength {
+    min: number;
+    max: number;
+}
+
+/** The longest name any game may allow. */
+export const longestName = 64;
+
 /** A game that keeps its scores here. */
 export interface Game {
     /** The season being played, from 1. Raise it when old scores stop being comparable; older boards stay. */
     season: number;
+    nameLength: NameLength;
     limits: Limits;
 }
 
@@ -22,8 +32,8 @@ const starwakeLimits: Limits = { base: 5000, perSecond: 300, perKill: 500, bonus
 
 /** Every game by the id it sends. `test` is for the contract tests, which may run against a live service. */
 export const games: Readonly<Record<string, Game>> = {
-    starwake: { season: 1, limits: starwakeLimits },
-    test: { season: 2, limits: starwakeLimits },
+    starwake: { season: 1, nameLength: { min: 1, max: 9 }, limits: starwakeLimits },
+    test: { season: 2, nameLength: { min: 1, max: longestName }, limits: starwakeLimits },
 };
 
 /** The game with this id, if there is one. */

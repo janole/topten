@@ -123,10 +123,28 @@ test("an impossible run is refused", async () =>
     }
 });
 
-test("initials that can't go on a public board are refused", async () =>
+test("the shortest and the longest name come back whole", async () =>
+{
+    for (const name of ["A", "TOPTEN42".repeat(8)])
+    {
+        const response = await post("/v1/scores", claim(await startRun(), { name }));
+        assert.equal(response.status, 201);
+        assert.equal((await response.json() as { you: Standing }).you.name, name);
+    }
+});
+
+test("names that can't go on a public board are refused", async () =>
 {
     const token = await startRun();
-    for (const name of ["", "AB", "ABCD", "abc", "<b>", "KKK"]) {await assertFails(await post("/v1/scores", claim(token, { name })), 422, "bad_name");}
+    for (const name of ["", "A".repeat(65), "abc", "<b>", "KKK", "XXFUCKXX"]) {await assertFails(await post("/v1/scores", claim(token, { name })), 422, "bad_name");}
+});
+
+test("each game has its own longest name", async () =>
+{
+    // An impossible score, so that nothing reaches the game's real board.
+    const run = claim(await startRun({ game: "starwake" }), { score: 1_000_000 });
+    await assertFails(await post("/v1/scores", { ...run, name: "A".repeat(9) }), 422, "implausible");
+    await assertFails(await post("/v1/scores", { ...run, name: "A".repeat(10) }), 422, "bad_name");
 });
 
 test("requests that make no sense are refused", async () =>

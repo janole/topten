@@ -10,8 +10,8 @@ code is meant to run on Cloudflare Workers with D1 as well.
 
 1. When a run starts, the game asks for a **token**. It is signed and says when
    the run started; nothing is stored.
-2. When the run ends, the game sends the token with the score and three initials.
-   Topten checks that the token is genuine and unused, and that the score is
+2. When the run ends, the game sends the token with the score and the player's
+   name. Topten checks that the token is genuine and unused, and that the score is
    possible in that time.
 3. The board shows each player's best run, ten at most.
 
@@ -34,14 +34,17 @@ A standing (`you` and the entries of `top`) is `{ rank, name, score, at }`; `you
 is the player's best run, or `null`. Without a season the current one is used.
 A token lasts 24 hours.
 
+A name is made of A–Z and 0–9. Each game sets how long it may be, up to 64
+characters. Slurs and obscenities are refused as `bad_name`.
+
 Errors are `{ error }`: `bad_request` (400), `bad_token` and `expired` (403),
 `unknown_game` and `unknown_season` (404), `taken` (409, the token was used for
 another run), `too_large` (413), `bad_name` and `implausible` (422).
 
 ## Games
 
-`src/games.ts` lists the games with their current season and the limits a run must
-stay within. Raise the season when a change to the game makes old scores unfair:
+`src/games.ts` lists the games with their current season, the shortest and longest
+name they take (64 characters at most), and the limits a run must stay within. Raise the season when a change to the game makes old scores unfair:
 the new board starts empty and the old one stays readable. Deploy that before the
 game asks for the new season.
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Platform } from "../src/app.ts";
 import { createApp } from "../src/app.ts";
-import { findGame } from "../src/games.ts";
+import { findGame, games, longestName } from "../src/games.ts";
 import { isAllowedName, isPlausible } from "../src/rules.ts";
 import { openDatabase, SqliteStore } from "../src/sqlite-store.ts";
 import { readRun, signRun } from "../src/token.ts";
@@ -92,8 +92,35 @@ test("a run measured in the real Starwake passes, and an impossible one doesn't"
     assert.ok(!isPlausible({ ...run, kills: 5000 }, 20_000, limits), "too many kills for the time");
 });
 
-test("names are three plain characters and not on the blocklist", () =>
+test("every game allows names of 1 to 64 characters at most", () =>
 {
-    for (const name of ["AAA", "OLE", "J0E", "007"]) {assert.ok(isAllowedName(name), name);}
-    for (const name of ["", "AA", "AAAA", "aaa", "A A", "ÄÖÜ", "KKK", "N1G"]) {assert.ok(!isAllowedName(name), name);}
+    assert.equal(longestName, 64);
+    for (const [id, { nameLength: { min, max } }] of Object.entries(games))
+    {
+        assert.ok(Number.isInteger(min) && Number.isInteger(max) && min >= 1 && min <= max && max <= longestName, id);
+    }
+    assert.deepEqual(findGame("starwake")?.nameLength, { min: 1, max: 9 });
+});
+
+test("names are plain capitals and digits of a length the game allows", () =>
+{
+    const length = { min: 2, max: 9 };
+    for (const name of ["AA", "OLE", "J0E", "007", "STARWAKE9"]) {assert.ok(isAllowedName(name, length), name);}
+    for (const name of ["", "A", "STARWAKE10", "aaa", "A A", "ÄÖÜ", "AAA\n"]) {assert.ok(!isAllowedName(name, length), name);}
+});
+
+const anyLength = { min: 1, max: longestName };
+
+test("slurs and obscenities are refused anywhere in a name, also with digits for letters", () =>
+{
+    for (const name of ["FUCK", "XXFUCKYOU", "MRN1GG3R", "B1TCH99", "F4GG0T", "5LUT", "ADOLFHITLER", "CUNTS"]) {assert.ok(!isAllowedName(name, anyLength), name);}
+});
+
+test("short, ambiguous words are refused only as the whole name", () =>
+{
+    for (const name of ["KKK", "N1G", "SEX", "T1T5", "SH1T", "JAP", "NAZI"]) {assert.ok(!isAllowedName(name, anyLength), name);}
+    for (const name of ["TITAN", "ESSEX", "JAPAN", "NIGEL", "NAZIR", "DICKENS", "PEACOCK", "YOSHITAKA", "GRAPE", "THERAPIST", "TORPEDO", "SCUNTHORPE"])
+    {
+        assert.ok(isAllowedName(name, anyLength), name);
+    }
 });
