@@ -5,6 +5,18 @@
 Topten is a high-score service for browser games. TypeScript with Hono, SQLite
 when self-hosted and D1 on Cloudflare Workers.
 
+## Quality Gate
+
+Before finishing any code change, run:
+
+```bash
+pnpm run ok  # => typecheck + lint:fix + test
+```
+
+`pnpm run qa` is the same without `--fix`; CI runs it. There is no build step:
+Node runs the TypeScript sources directly. `TOPTEN_URL=<address> pnpm run test`
+runs the contract tests against a running service instead of a local one.
+
 ## Ground Rules
 
 - **Two targets, one codebase.** Routes, rules and token signing run unchanged on
