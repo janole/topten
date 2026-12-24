@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "A small, self-hosted high-score service for browser games.",
   "author": "Jan Ole Suhr",
+  "license": "FSL-1.1-ALv2",
   "type": "module",
   "packageManager": "pnpm@10.33.4",
   "engines": {

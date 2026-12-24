@@ -74,3 +74,12 @@ node src/admin.ts delete-player <player id>
 ```
 
 `TOPTEN_DB` names the database file; the default is `data/topten.sqlite`.
+
+## License
+
+Topten is licensed under the [Functional Source License, Version 1.1, ALv2
+Future License](LICENSE) (FSL-1.1-ALv2). Each release becomes available under
+Apache 2.0 two years after it is published.
+
+Third-party software: [Hono](https://github.com/honojs/hono) and its
+[Node server](https://github.com/honojs/node-server), MIT License.
