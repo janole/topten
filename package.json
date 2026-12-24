@@ -1,0 +1,37 @@
+{
+  "name": "topten",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A small, self-hosted high-score service for browser games.",
+  "author": "Jan Ole Suhr",
+  "type": "module",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.ts",
+    "start": "node src/server.ts",
+    "typecheck": "tsc -p .",
+    "lint": "eslint . --cache --cache-strategy content",
+    "lint:fix": "eslint . --cache --cache-strategy content --fix",
+    "test": "node --test \"test/*.test.ts\"",
+    "ok": "pnpm run typecheck && pnpm run lint:fix && pnpm run test",
+    "qa": "pnpm run typecheck && pnpm run lint && pnpm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@stylistic/eslint-plugin": "6.0.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.16.0",
+    "eslint-plugin-simple-import-sort": "14.0.0",
+    "eslint-plugin-unicorn": "80.0.0",
+    "globals": "17.14.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "hono": "4.13.27"
+  }
+}
