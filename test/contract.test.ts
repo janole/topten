@@ -16,7 +16,19 @@ let service: Service;
 before(async () => { service = await startService({ TOPTEN_ORIGINS: origin }); });
 after(async () => { await service.stop(); });
 
-const post = (path: string, body: unknown): Promise<Response> => fetch(service.url + path, { method: "POST", headers: { "Content-Type": "application/json", "Origin": origin }, body: JSON.stringify(body) });
+// A deployed service sits behind a rate limit; wait for it rather than fail.
+async function patiently(path: string, init: RequestInit = {}): Promise<Response>
+{
+    for (;;)
+    {
+        const response = await fetch(service.url + path, init);
+        if (response.status !== 429) {return response;}
+        await response.body?.cancel();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+}
+
+const post = (path: string, body: unknown): Promise<Response> => patiently(path, { method: "POST", headers: { "Content-Type": "application/json", "Origin": origin }, body: JSON.stringify(body) });
 
 async function startRun(options: object = {}): Promise<string>
 {
@@ -27,7 +39,7 @@ async function startRun(options: object = {}): Promise<string>
 
 async function board(player?: string, season = 2): Promise<Board>
 {
-    const response = await fetch(`${service.url}/v1/boards/test?season=${season}`, { headers: player ? { "Topten-Player": player } : {} });
+    const response = await patiently(`/v1/boards/test?season=${season}`, { headers: player ? { "Topten-Player": player } : {} });
     assert.equal(response.status, 200);
     return await response.json() as Board;
 }
@@ -42,7 +54,7 @@ const claim = (token: string, changes: object = {}): object => ({ token, player:
 
 test("health answers ok", async () =>
 {
-    const response = await fetch(service.url + "/health");
+    const response = await patiently("/health");
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true });
 });
@@ -125,18 +137,18 @@ test("requests that make no sense are refused", async () =>
         await assertFails(await post("/v1/scores", claim(token, changes)), 400, "bad_request");
     }
     await assertFails(await post("/v1/scores", []), 400, "bad_request");
-    await assertFails(await fetch(service.url + "/v1/runs", { method: "POST", body: "{" }), 400, "bad_request");
+    await assertFails(await patiently("/v1/runs", { method: "POST", body: "{" }), 400, "bad_request");
     await assertFails(await post("/v1/runs", { game: "nope" }), 404, "unknown_game");
     await assertFails(await post("/v1/runs", { game: "constructor" }), 404, "unknown_game");
     await assertFails(await post("/v1/runs", { game: "test", season: 3 }), 404, "unknown_season");
-    await assertFails(await fetch(service.url + "/v1/boards/nope"), 404, "unknown_game");
-    await assertFails(await fetch(service.url + "/v1/boards/test?season=x"), 404, "unknown_season");
+    await assertFails(await patiently("/v1/boards/nope"), 404, "unknown_game");
+    await assertFails(await patiently("/v1/boards/test?season=x"), 404, "unknown_season");
     await assertFails(await post("/v1/scores", { pad: "x".repeat(5000) }), 413, "too_large");
 });
 
 test("only the game's own pages may call it from a browser", async () =>
 {
-    const preflight = (from: string): Promise<Response> => fetch(service.url + "/v1/scores", { method: "OPTIONS", headers: { "Origin": from, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type,topten-player" } });
+    const preflight = (from: string): Promise<Response> => patiently("/v1/scores", { method: "OPTIONS", headers: { "Origin": from, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type,topten-player" } });
     const own = await preflight(origin);
     assert.equal(own.headers.get("Access-Control-Allow-Origin"), origin);
     assert.match(own.headers.get("Access-Control-Allow-Headers") ?? "", /topten-player/i);

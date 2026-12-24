@@ -1,12 +1,16 @@
+import { backup, DatabaseSync } from "node:sqlite";
+
 import { openDatabase } from "./sqlite-store.ts";
 
 // Looks at the scores and removes them by hand:
 //   node src/admin.ts list <game> [season]
 //   node src/admin.ts delete-run <run id>
 //   node src/admin.ts delete-player <player id>
+//   node src/admin.ts restore <backup file>     (stop the service first)
 
 const [command, ...args] = process.argv.slice(2);
-const db = openDatabase(process.env["TOPTEN_DB"] ?? "data/topten.sqlite");
+const path = process.env["TOPTEN_DB"] ?? "data/topten.sqlite";
+const db = openDatabase(path);
 const [subject] = args;
 
 if (command === "list" && subject)
@@ -24,9 +28,17 @@ else if ((command === "delete-run" || command === "delete-player") && subject)
     const { changes } = db.prepare(`DELETE FROM scores WHERE ${command === "delete-run" ? "run" : "player"} = ?`).run(subject);
     console.log(`Deleted ${String(changes)} runs.`);
 }
+else if (command === "restore" && subject)
+{
+    const source = new DatabaseSync(subject, { readOnly: true });
+    const count = Number(source.prepare("SELECT COUNT(*) AS count FROM scores").get()?.["count"]);
+    await backup(source, path);
+    source.close();
+    console.log(`Restored ${count} runs from ${subject}.`);
+}
 else
 {
-    console.error("Usage: admin.ts list <game> [season] | delete-run <run id> | delete-player <player id>");
+    console.error("Usage: admin.ts list <game> [season] | delete-run <run id> | delete-player <player id> | restore <backup file>");
     process.exitCode = 1;
 }
 db.close();

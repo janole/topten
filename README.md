@@ -45,6 +45,11 @@ stay within. Raise the season when a change to the game makes old scores unfair:
 the new board starts empty and the old one stays readable. Deploy that before the
 game asks for the new season.
 
+## Deployment
+
+[docs/DEPLOY.md](docs/DEPLOY.md) covers running it behind Traefik, updates, backups
+and restoring.
+
 ## Development
 
 Needs Node 24 and pnpm.
