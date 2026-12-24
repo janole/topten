@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.DS_Store
+coverage/
+.eslintcache
+.env*
+!.env.example
+.dev.vars*
+.wrangler/
+data/
+*.sqlite*
