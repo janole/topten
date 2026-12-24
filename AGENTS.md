@@ -17,6 +17,10 @@ pnpm run ok  # => typecheck + lint:fix + test
 Node runs the TypeScript sources directly. `TOPTEN_URL=<address> pnpm run test`
 runs the contract tests against a running service instead of a local one.
 
+`tools/check-deploy.sh` runs the Compose setup behind a real Traefik in Docker,
+with the contract tests, the rate limit and a restore. CI runs it too; run it
+locally when the container, `compose.yaml` or the backups change.
+
 ## Ground Rules
 
 - **Two targets, one codebase.** Routes, rules and token signing run unchanged on

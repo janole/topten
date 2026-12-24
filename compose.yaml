@@ -1,0 +1,58 @@
+# See docs/DEPLOY.md.
+name: topten
+
+services:
+  topten:
+    build: .
+    image: topten
+    restart: unless-stopped
+    environment:
+      TOPTEN_SECRET: ${TOPTEN_SECRET:?}
+      TOPTEN_ORIGINS: ${TOPTEN_ORIGINS:?}
+    volumes:
+      - data:/data
+      - ${TOPTEN_BACKUP_DIR:?}:/backups
+    networks:
+      - traefik
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      options:
+        max-size: 1m
+        max-file: "3"
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik_traefik}
+      - traefik.http.services.topten.loadbalancer.server.port=8080
+
+      - traefik.http.routers.topten.rule=Host(`${TOPTEN_HOST:?}`)
+      - traefik.http.routers.topten.tls.certresolver=${TRAEFIK_CERTRESOLVER:-default}
+      - traefik.http.routers.topten.middlewares=topten-reads
+      - traefik.http.routers.topten.observability.accesslogs=false
+
+      # Posts get a tighter limit.
+      - traefik.http.routers.topten-posts.rule=Host(`${TOPTEN_HOST:?}`) && Method(`POST`)
+      - traefik.http.routers.topten-posts.tls.certresolver=${TRAEFIK_CERTRESOLVER:-default}
+      - traefik.http.routers.topten-posts.middlewares=topten-posts
+      - traefik.http.routers.topten-posts.observability.accesslogs=false
+
+      - traefik.http.middlewares.topten-reads.ratelimit.average=120
+      - traefik.http.middlewares.topten-reads.ratelimit.period=1m
+      - traefik.http.middlewares.topten-reads.ratelimit.burst=40
+      - traefik.http.middlewares.topten-reads.ratelimit.sourcecriterion.ipstrategy.ipv6subnet=64
+      - traefik.http.middlewares.topten-posts.ratelimit.average=30
+      - traefik.http.middlewares.topten-posts.ratelimit.period=1m
+      - traefik.http.middlewares.topten-posts.ratelimit.burst=20
+      - traefik.http.middlewares.topten-posts.ratelimit.sourcecriterion.ipstrategy.ipv6subnet=64
+
+volumes:
+  data:
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik_traefik}
