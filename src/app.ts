@@ -79,7 +79,7 @@ export function createApp({ store, secret, origins, now = Date.now }: Platform):
         if (!game) {return fail(c, "bad_token");}
         const elapsed = now() - run.started;
         if (elapsed > runLifetime) {return fail(c, "expired");}
-        if (!isAllowedName(claim.name)) {return fail(c, "bad_name");}
+        if (!isAllowedName(claim.name, game.nameLength)) {return fail(c, "bad_name");}
         if (!isPlausible(claim, elapsed, game.limits)) {return fail(c, "implausible");}
 
         const player = body["player"];
