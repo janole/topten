@@ -9,7 +9,7 @@ import { startService } from "./service.ts";
 
 const origin = process.env["TOPTEN_TEST_ORIGIN"] ?? "https://game.example";
 
-interface Standing { rank: number; name: string; score: number; at: number }
+interface Standing { rank: number; name: string; score: number; at: number; recording: { id: string; version: string } | null }
 interface Board { game: string; season: number; top: Standing[]; you: Standing | null }
 
 let service: Service;
@@ -147,6 +147,98 @@ test("each game has its own longest name", async () =>
     await assertFails(await post("/v1/scores", { ...run, name: "A".repeat(10) }), 422, "bad_name");
 });
 
+// The recording limit of the game `test` and of Starwake.
+const maxRecording = 1024 * 1024;
+
+const postRecording = (token: string, body: Uint8Array<ArrayBuffer>, version = "2"): Promise<Response> => patiently(`/v1/recordings?version=${version}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "Origin": origin, "Topten-Token": token }, body });
+
+// Random, so nothing on the way can make it smaller.
+function makeRecording(size: number): Uint8Array<ArrayBuffer>
+{
+    const bytes = new Uint8Array(size);
+    for (let at = 0; at < size; at += 65_536) {crypto.getRandomValues(bytes.subarray(at, at + 65_536));}
+    return bytes;
+}
+
+// A run that just makes the board, whatever is there already.
+async function playOntoBoard(player: string): Promise<{ token: string; score: number }>
+{
+    const { top } = await board();
+    const score = Math.max(300, top.length < 10 ? 0 : (top.at(-1)?.score ?? 0) + 1);
+    const token = await startRun();
+    assert.equal((await post("/v1/scores", claim(token, { player, score, kills: 10 }))).status, 201);
+    return { token, score };
+}
+
+test("a run on the board can have a recording, which everyone can fetch", async () =>
+{
+    const player = crypto.randomUUID();
+    const { token } = await playOntoBoard(player);
+    assert.equal((await board(player)).you?.recording, null);
+
+    const bytes = makeRecording(5000);
+    const sent = await postRecording(token, bytes, "2-portrait");
+    assert.equal(sent.status, 201);
+    const { recording } = await sent.json() as { recording: { id: string; version: string } };
+    assert.equal(recording.version, "2-portrait");
+
+    const after = await board(player);
+    assert.deepEqual(after.you?.recording, recording);
+    assert.deepEqual(after.top.find(({ rank }) => rank === after.you?.rank)?.recording, recording);
+    assert.ok(!JSON.stringify(after).includes(player), "the board must not give player ids away");
+
+    const fetched = await patiently(`/v1/recordings/${recording.id}`, { headers: { Origin: origin } });
+    assert.equal(fetched.status, 200);
+    assert.equal(fetched.headers.get("Content-Type"), "application/octet-stream");
+    assert.equal(fetched.headers.get("Access-Control-Allow-Origin"), origin);
+    assert.deepEqual(new Uint8Array(await fetched.arrayBuffer()), bytes);
+
+    // Sent again after a lost answer it's fine; another one for the same run isn't.
+    assert.equal((await postRecording(token, bytes, "2-portrait")).status, 200);
+    await assertFails(await postRecording(token, bytes, "3"), 409, "taken");
+    await assertFails(await postRecording(token, makeRecording(5000), "2-portrait"), 409, "taken");
+});
+
+test("the largest recording fits, and it goes when its run drops off the board", async () =>
+{
+    const player = crypto.randomUUID();
+    const { token, score } = await playOntoBoard(player);
+    const bytes = makeRecording(maxRecording);
+    const sent = await postRecording(token, bytes);
+    assert.equal(sent.status, 201);
+    const { recording: { id } } = await sent.json() as { recording: { id: string } };
+    const fetched = await patiently(`/v1/recordings/${id}`);
+    assert.ok(Buffer.from(await fetched.arrayBuffer()).equals(bytes));
+
+    // The board shows a player's best run only, so a better one pushes this one off.
+    await post("/v1/scores", claim(await startRun(), { player, score: score + 1, kills: 10 }));
+    assert.equal((await board(player)).you?.recording, null);
+    await assertFails(await patiently(`/v1/recordings/${id}`), 404, "unknown_recording");
+    await assertFails(await postRecording(token, bytes), 409, "off_board");
+});
+
+test("a recording that is too large is refused", async () =>
+{
+    const tooLarge = makeRecording(maxRecording + 1);
+    await assertFails(await postRecording(await startRun(), tooLarge), 413, "too_large");
+    // Starwake takes as much. No score was sent, so nothing reaches its real board.
+    const starwake = await startRun({ game: "starwake" });
+    await assertFails(await postRecording(starwake, tooLarge), 413, "too_large");
+    await assertFails(await postRecording(starwake, tooLarge.subarray(1)), 409, "off_board");
+});
+
+test("a recording needs the token of an accepted run", async () =>
+{
+    const token = await startRun();
+    const bytes = makeRecording(10);
+    await assertFails(await postRecording(token, bytes), 409, "off_board");
+    for (const bad of [token.slice(0, -4) + "AAAA", "nonsense", ""]) {await assertFails(await postRecording(bad, bytes), 403, "bad_token");}
+    await assertFails(await postRecording(token, bytes, ""), 400, "bad_request");
+    await assertFails(await postRecording(token, bytes, "A%20B"), 400, "bad_request");
+    await assertFails(await postRecording(token, new Uint8Array()), 400, "bad_request");
+    await assertFails(await patiently(`/v1/recordings/${crypto.randomUUID()}`), 404, "unknown_recording");
+});
+
 test("requests that make no sense are refused", async () =>
 {
     const token = await startRun();
@@ -166,9 +258,9 @@ test("requests that make no sense are refused", async () =>
 
 test("only the game's own pages may call it from a browser", async () =>
 {
-    const preflight = (from: string): Promise<Response> => patiently("/v1/scores", { method: "OPTIONS", headers: { "Origin": from, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type,topten-player" } });
+    const preflight = (from: string): Promise<Response> => patiently("/v1/scores", { method: "OPTIONS", headers: { "Origin": from, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type,topten-player,topten-token" } });
     const own = await preflight(origin);
     assert.equal(own.headers.get("Access-Control-Allow-Origin"), origin);
-    assert.match(own.headers.get("Access-Control-Allow-Headers") ?? "", /topten-player/i);
+    assert.match(own.headers.get("Access-Control-Allow-Headers") ?? "", /topten-player.*topten-token/i);
     assert.equal((await preflight("https://elsewhere.example")).headers.get("Access-Control-Allow-Origin"), null);
 });

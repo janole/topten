@@ -14,6 +14,7 @@ export const runLifetime = 24 * 60 * 60 * 1000;
 const clockSlack = 5;
 const namePattern = /^[A-Z0-9]+$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const versionPattern = /^[a-z0-9.-]{1,16}$/;
 // Digits that read as letters.
 const lookalikes: Readonly<Record<string, string>> = { 0: "O", 1: "I", 3: "E", 4: "A", 5: "S" };
 // Refused wherever they appear in a name. Only what no ordinary name contains belongs here.
@@ -35,6 +36,12 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 export function isPlayerId(value: unknown): value is string
 {
     return typeof value === "string" && uuidPattern.test(value);
+}
+
+/** Whether this can name the version of a recording; the game decides what it means. */
+export function isVersion(value: unknown): value is string
+{
+    return typeof value === "string" && versionPattern.test(value);
 }
 
 /** Whether this name has a length the game allows and may show on a public board. */

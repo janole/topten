@@ -49,16 +49,25 @@ TOPTEN_URL=https://scores.example.com TOPTEN_TEST_ORIGIN=https://game.example.co
 On the host, as root:
 
 ```bash
-cd /root/topten && git pull && docker compose up -d --build
+cd /root/topten
+docker compose exec topten node -e '
+  const { backup, DatabaseSync } = require("node:sqlite");
+  backup(new DatabaseSync(process.env.TOPTEN_DB, { readOnly: true }), "/backups/before-update.sqlite")
+    .then(pages => console.log("Backed up", pages, "pages"));
+' && git pull && docker compose up -d --build
 ```
 
 `.env`, the scores and the backups stay as they are.
-The database is brought up to date at start.
+The database is brought up to date at start; the backup taken first is there in
+case that goes wrong. Each update replaces it, and the daily ones are separate.
 
 ## Rate limits
 
 Traefik allows each address 30 posts a minute (20 at once) and 120 reads a minute
-(40 at once); a run costs two posts. An IPv6 /64 counts as one address.
+(40 at once). A run costs two posts, and a third if it makes the board and sends
+a recording. A recording has at most 1 MB, and the service refuses larger ones
+itself. Traefik gives a request 60 seconds to arrive by default, enough for 1 MB
+at 140 kbit/s. An IPv6 /64 counts as one address.
 
 Check that Traefik sees real client addresses. If its own log shows Docker's
 gateway (such as `172.18.0.1`) for everyone, all players share one limit. That
@@ -69,7 +78,8 @@ This router writes no access log, so addresses aren't kept.
 ## Backups
 
 The service writes `topten-<date>.sqlite` into the backup folder once a day, and
-keeps 14. The folder belongs to user 1000, which is the first login user on
+keeps 14, recordings included. A full board of recordings adds up to 10 MB to
+each, but usually far less. The folder belongs to user 1000, which is the first login user on
 Debian, so that user can fetch the files without root:
 
 ```bash

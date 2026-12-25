@@ -1,11 +1,13 @@
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { except } from "hono/combine";
 import { cors } from "hono/cors";
 
 import { findGame } from "./games.ts";
-import { isAllowedName, isPlausible, isPlayerId, readClaim, runLifetime } from "./rules.ts";
+import { isAllowedName, isPlausible, isPlayerId, isVersion, readClaim, runLifetime } from "./rules.ts";
 import type { Standing, Store } from "./store.ts";
+import { boardSize } from "./store.ts";
 import { readRun, signRun } from "./token.ts";
 
 /** What the API needs from the platform it runs on. */
@@ -18,13 +20,16 @@ export interface Platform {
     now?: () => number;
 }
 
-const boardSize = 10;
 const maxBody = 2048;
 /** Names the player on a board request. A header, so the id stays out of access logs. */
 const playerHeader = "Topten-Player";
+/** Carries the run's token beside a recording, whose body is only the recording. */
+const tokenHeader = "Topten-Token";
+/** How long a browser may keep a recording, in seconds. It never changes, but it may be deleted. */
+const recordingMaxAge = 86_400;
 
-type Failure = "bad_request" | "bad_name" | "bad_token" | "expired" | "implausible" | "taken" | "unknown_game" | "unknown_season";
-const statuses = { bad_request: 400, bad_name: 422, bad_token: 403, expired: 403, implausible: 422, taken: 409, unknown_game: 404, unknown_season: 404 } as const;
+type Failure = "bad_request" | "bad_name" | "bad_token" | "expired" | "implausible" | "off_board" | "taken" | "too_large" | "unknown_game" | "unknown_recording" | "unknown_season";
+const statuses = { bad_request: 400, bad_name: 422, bad_token: 403, expired: 403, implausible: 422, off_board: 409, taken: 409, too_large: 413, unknown_game: 404, unknown_recording: 404, unknown_season: 404 } as const;
 
 const fail = (c: Context, error: Failure): Response => c.json({ error }, statuses[error]);
 
@@ -42,7 +47,7 @@ function pickSeason(asked: unknown, current: number): number | null
 }
 
 // Player ids never leave the service: whoever knows one can post as that player.
-const publicStanding = ({ rank, name, score, at }: Standing): Omit<Standing, "player"> => ({ rank, name, score, at });
+const publicStanding = ({ rank, name, score, at, run, version }: Standing): object => ({ rank, name, score, at, recording: version === null ? null : { id: run, version } });
 
 /** The HTTP API, the same on every platform. */
 export function createApp({ store, secret, origins, now = Date.now }: Platform): Hono
@@ -54,8 +59,8 @@ export function createApp({ store, secret, origins, now = Date.now }: Platform):
         return c.json({ ok: true });
     });
 
-    app.use("/v1/*", cors({ origin: [...origins], allowMethods: ["GET", "POST"], allowHeaders: ["Content-Type", playerHeader], maxAge: 86_400 }));
-    app.use("/v1/*", bodyLimit({ maxSize: maxBody, onError: c => c.json({ error: "too_large" }, 413) }));
+    app.use("/v1/*", cors({ origin: [...origins], allowMethods: ["GET", "POST"], allowHeaders: ["Content-Type", playerHeader, tokenHeader], maxAge: 86_400 }));
+    app.use("/v1/*", except("/v1/recordings", bodyLimit({ maxSize: maxBody, onError: c => fail(c, "too_large") })));
 
     app.post("/v1/runs", async c =>
     {
@@ -88,6 +93,32 @@ export function createApp({ store, secret, origins, now = Date.now }: Platform):
         if (added === "taken") {return fail(c, "taken");}
         const you = await store.standing(run.game, run.season, player);
         return c.json({ you: you && publicStanding(you) }, added === "added" ? 201 : 200);
+    });
+
+    app.post("/v1/recordings", async c =>
+    {
+        // The token is checked before the body is read. It may be older than a day: an accepted score is proof enough.
+        const version = c.req.query("version");
+        if (!isVersion(version)) {return fail(c, "bad_request");}
+        const run = await readRun(c.req.header(tokenHeader) ?? "", secret);
+        const game = run && findGame(run.game);
+        if (!game) {return fail(c, "bad_token");}
+
+        // Browsers send the length of a body they hold whole, and no more than that can arrive.
+        const length = Number(c.req.header("Content-Length") ?? 0);
+        if (length > game.maxRecording) {return fail(c, "too_large");}
+        const bytes = length > 0 ? await c.req.arrayBuffer().catch(() => null) : null;
+        if (!bytes) {return fail(c, "bad_request");}
+        const kept = await store.keepRecording({ run: run.id, game: run.game, season: run.season, version, bytes: new Uint8Array(bytes) });
+        if (kept === "taken" || kept === "off_board") {return fail(c, kept);}
+        return c.json({ recording: { id: run.id, version } }, kept === "kept" ? 201 : 200);
+    });
+
+    app.get("/v1/recordings/:id", async c =>
+    {
+        const bytes = await store.recording(c.req.param("id"));
+        if (!bytes) {return fail(c, "unknown_recording");}
+        return c.body(new Uint8Array(bytes), 200, { "Content-Type": "application/octet-stream", "Cache-Control": `private, max-age=${recordingMaxAge}, immutable`, "X-Content-Type-Options": "nosniff" });
     });
 
     app.get("/v1/boards/:game", async c =>
