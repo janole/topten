@@ -16,12 +16,12 @@ const [subject] = args;
 if (command === "list" && subject)
 {
     const season = Number(args[1] ?? 1);
-    const rows = db.prepare("SELECT name, score, kills, seconds, at, run, player FROM scores WHERE game = ? AND season = ? ORDER BY score DESC, at LIMIT 100").all(subject, season);
+    const rows = db.prepare("SELECT name, score, kills, seconds, at, run, player, version, length(bytes) AS size FROM scores LEFT JOIN recordings USING (run) WHERE game = ? AND season = ? ORDER BY score DESC, at LIMIT 100").all(subject, season);
     for (const row of rows)
     {
-        console.log([row["name"], String(row["score"]).padStart(7), `${String(row["kills"])} kills`, `${String(row["seconds"])} s`, new Date(Number(row["at"])).toISOString(), `run ${String(row["run"])}`, `player ${String(row["player"])}`].join("  "));
+        console.log([row["name"], String(row["score"]).padStart(7), `${String(row["kills"])} kills`, `${String(row["seconds"])} s`, new Date(Number(row["at"])).toISOString(), `run ${String(row["run"])}`, `player ${String(row["player"])}`, ...(row["version"] === null ? [] : [`recording ${String(row["version"])}, ${String(row["size"])} bytes`])].join("  "));
     }
-    console.log(`${rows.length} runs`);
+    console.log(`${rows.length} runs, ${rows.filter(row => row["version"] !== null).length} with a recording`);
 }
 else if ((command === "delete-run" || command === "delete-player") && subject)
 {

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Score, Standing, Store } from "./store.ts";
+import type { Recording, Score, Standing, Store } from "./store.ts";
 import { isSameRun, queries } from "./store.ts";
 
 const migrations = new URL("../migrations/", import.meta.url);
@@ -41,7 +41,11 @@ export class SqliteStore implements Store
     {
         const { run, game, season, player, name, score: points, kills, seconds, at } = score;
         const { changes } = this.#db.prepare(queries.add).run(run, game, season, player, name, points, kills, seconds, at);
-        if (changes > 0) {return Promise.resolve("added");}
+        if (changes > 0)
+        {
+            this.#db.prepare(queries.dropRecordings).run(game, season, game, season);
+            return Promise.resolve("added");
+        }
         const kept = this.#db.prepare(queries.byRun).get(run) as unknown as Score;
         return Promise.resolve(isSameRun(kept, score) ? "repeated" : "taken");
     }
@@ -54,5 +58,19 @@ export class SqliteStore implements Store
     standing(game: string, season: number, player: string): Promise<Standing | null>
     {
         return Promise.resolve((this.#db.prepare(queries.standing).get(game, season, player) ?? null) as Standing | null);
+    }
+
+    keepRecording({ run, game, season, version, bytes }: Recording): Promise<"kept" | "repeated" | "taken" | "off_board">
+    {
+        const { changes } = this.#db.prepare(queries.keepRecording).run(game, season, version, bytes, run);
+        if (changes > 0) {return Promise.resolve("kept");}
+        const kept = this.#db.prepare(queries.isSameRecording).get(version, bytes, run);
+        if (!kept) {return Promise.resolve("off_board");}
+        return Promise.resolve(kept["same"] ? "repeated" : "taken");
+    }
+
+    recording(run: string): Promise<Uint8Array | null>
+    {
+        return Promise.resolve((this.#db.prepare(queries.recording).get(run)?.["bytes"] ?? null) as Uint8Array | null);
     }
 }

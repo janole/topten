@@ -76,7 +76,7 @@ compose exec -T topten rm "$backup"
 compose restart topten >/dev/null 2>&1
 until_ok
 before=$(count)
-[ "$before" != "0 runs" ] || fail "the scores didn't survive a restart"
+case "$before" in "0 runs"*|*" 0 with a recording") fail "the scores and recordings didn't survive a restart: $before";; esac
 compose down --volumes --timeout 5 >/dev/null 2>&1
 compose run --rm --no-deps -T topten node src/admin.ts restore "$backup"
 compose up --detach >/dev/null 2>&1
